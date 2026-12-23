@@ -36,7 +36,28 @@ async function request(path, params = {}) {
   return res.json();
 }
 
-// 1) City name -> coordinates
+// ---------- Places ----------
+const toLocation = ({ name, state, country, lat, lon }) => ({ name, state, country, lat, lon });
+
+// "Portland, Oregon, US"
+export const formatPlace = ({ name, state, country }) => [name, state, country].filter(Boolean).join(", ");
+
+// Autocomplete: up to 5 different matches for what the user is typing
+export async function searchCities(query, limit = 5) {
+  const q = query.trim();
+  if (q.length < 2) return [];
+
+  const results = await request("/geo/1.0/direct", { q, limit });
+  const seen = new Set();
+  return results.map(toLocation).filter((loc) => {
+    const key = formatPlace(loc);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+// Plain text search (user pressed Enter without choosing a suggestion)
 export async function getCoordinates(city) {
   const query = city.trim();
   if (!query) {
@@ -47,22 +68,32 @@ export async function getCoordinates(city) {
   if (results.length === 0) {
     throw new WeatherError("NOT_FOUND", `We couldn't find "${query}". Check the spelling.`);
   }
-
-  const { name, country, lat, lon } = results[0];
-  return { name, country, lat, lon };
+  return toLocation(results[0]);
 }
 
-// 2) Current weather (only the fields the UI needs)
+// Coordinates -> place name (for the "use my location" button)
+export async function reverseGeocode(lat, lon) {
+  const results = await request("/geo/1.0/reverse", { lat, lon, limit: 1 });
+  return results.length > 0 ? toLocation(results[0]) : { name: "My location", country: "", lat, lon };
+}
+
+// ---------- Weather (raw metric values, the UI converts and rounds) ----------
 export async function getCurrentWeather(lat, lon) {
   const data = await request("/data/2.5/weather", { lat, lon, units: "metric" });
 
   return {
-    temp: Math.round(data.main.temp),
-    tempMax: Math.round(data.main.temp_max),
-    tempMin: Math.round(data.main.temp_min),
+    temp: data.main.temp,
+    feelsLike: data.main.feels_like,
+    tempMax: data.main.temp_max,
+    tempMin: data.main.temp_min,
     humidity: data.main.humidity,
     pressure: data.main.pressure,
-    windKmh: Math.round(data.wind.speed * 3.6), // m/s -> km/h
+    windMs: data.wind.speed, // m/s
+    windDeg: data.wind.deg ?? 0,
+    visibility: data.visibility ?? 10000, // meters
+    clouds: data.clouds.all, // %
+    sunrise: data.sys.sunrise,
+    sunset: data.sys.sunset,
     main: data.weather[0].main, // Clear, Clouds, Rain...
     description: data.weather[0].description,
     icon: data.weather[0].icon, // e.g. "10d" (the last letter is day/night)
@@ -71,48 +102,70 @@ export async function getCurrentWeather(lat, lon) {
   };
 }
 
-// 3) 5-day forecast: the API returns 3-hour blocks, so we group them by day
+// 3-hour blocks -> next 24 hours + 5 daily summaries
 export async function getForecast(lat, lon) {
   const data = await request("/data/2.5/forecast", { lat, lon, units: "metric" });
   const offset = data.city.timezone;
+  const localDate = (dt) => new Date((dt + offset) * 1000).toISOString().slice(0, 10);
+  const localHour = (dt) => new Date((dt + offset) * 1000).getUTCHours();
+
+  const hourly = data.list.slice(0, 8).map((item) => ({
+    dt: item.dt,
+    temp: item.main.temp,
+    pop: item.pop ?? 0, // probability of precipitation, 0 to 1
+    main: item.weather[0].main,
+    icon: item.weather[0].icon,
+  }));
 
   const byDay = {};
   for (const item of data.list) {
-    // Local date of the city, as "YYYY-MM-DD"
-    const date = new Date((item.dt + offset) * 1000).toISOString().slice(0, 10);
-    (byDay[date] ||= []).push(item);
+    (byDay[localDate(item.dt)] ||= []).push(item);
   }
 
-  const todayKey = new Date((Date.now() / 1000 + offset) * 1000).toISOString().slice(0, 10);
+  const todayKey = localDate(Date.now() / 1000);
 
-  return Object.entries(byDay)
+  const daily = Object.entries(byDay)
     .filter(([date]) => date !== todayKey) // the cards start tomorrow
     .slice(0, 5)
     .map(([date, items]) => {
       // Icon: the block closest to noon represents the day
-      const noon = items.reduce((best, it) => {
-        const hour = new Date((it.dt + offset) * 1000).getUTCHours();
-        const bestHour = new Date((best.dt + offset) * 1000).getUTCHours();
-        return Math.abs(hour - 12) < Math.abs(bestHour - 12) ? it : best;
-      });
+      const noon = items.reduce((best, it) =>
+        Math.abs(localHour(it.dt) - 12) < Math.abs(localHour(best.dt) - 12) ? it : best
+      );
 
       return {
         date,
-        dt: noon.dt,
-        tempMax: Math.round(Math.max(...items.map((i) => i.main.temp_max))),
-        tempMin: Math.round(Math.min(...items.map((i) => i.main.temp_min))),
+        tempMax: Math.max(...items.map((i) => i.main.temp_max)),
+        tempMin: Math.min(...items.map((i) => i.main.temp_min)),
         main: noon.weather[0].main,
         icon: noon.weather[0].icon,
       };
     });
+
+  return { daily, hourly };
 }
 
-// Everything in one call: what the UI will use
-export async function getWeatherByCity(city) {
-  const location = await getCoordinates(city);
-  const [current, forecast] = await Promise.all([
+// Air quality index: 1 (good) to 5 (very poor). Optional: never breaks the app
+export async function getAirQuality(lat, lon) {
+  try {
+    const data = await request("/data/2.5/air_pollution", { lat, lon });
+    return data.list[0].main.aqi;
+  } catch {
+    return null;
+  }
+}
+
+// ---------- Everything in one call ----------
+export async function getWeatherByLocation(location) {
+  const [current, forecast, aqi] = await Promise.all([
     getCurrentWeather(location.lat, location.lon),
     getForecast(location.lat, location.lon),
+    getAirQuality(location.lat, location.lon),
   ]);
-  return { location, current, forecast };
+  return { location, current, daily: forecast.daily, hourly: forecast.hourly, aqi };
+}
+
+export async function getWeatherByCity(city) {
+  const location = await getCoordinates(city);
+  return getWeatherByLocation(location);
 }

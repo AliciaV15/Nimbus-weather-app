@@ -2,12 +2,166 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>nimbus</title>
+    <title>Nimbus · Weather</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Manrope:wght@200;300;400;500&display=swap"
+      rel="stylesheet"
+    />
   </head>
   <body>
-    <div id="app"></div>
+    <canvas id="fx" aria-hidden="true"></canvas>
+
+    <div class="app">
+      <!-- Left panel: conditions -->
+      <aside class="panel">
+        <div class="logo">Nimbus<span>.</span></div>
+
+        <section class="tile tile--wide" id="aqi-card" aria-labelledby="aqi-title">
+          <div class="tile__head">
+            <p class="label" id="aqi-title">Air quality</p>
+            <p class="aqi__label" id="aqi-label">Good</p>
+          </div>
+          <div class="aqi__bar"><span class="aqi__marker" id="aqi-marker"></span></div>
+        </section>
+
+        <div class="metrics">
+          <div class="tile">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z" /></svg>
+            <p class="label">Humidity</p>
+            <p class="tile__value"><span id="humidity">82</span><small>%</small></p>
+          </div>
+          <div class="tile">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h11a3 3 0 1 0-3-3M3 15h15a3 3 0 1 1-3 3M3 12h8" /></svg>
+            <p class="label">Wind <span id="wind-dir">NW</span></p>
+            <p class="tile__value"><span id="wind">24</span><small id="wind-unit">km/h</small></p>
+          </div>
+          <div class="tile">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 12l4-4" /></svg>
+            <p class="label">Pressure</p>
+            <p class="tile__value"><span id="pressure">1008</span><small>hPa</small></p>
+          </div>
+          <div class="tile">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
+            <p class="label">Visibility</p>
+            <p class="tile__value"><span id="visibility">10</span><small id="visibility-unit">km</small></p>
+          </div>
+          <div class="tile">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0z" /></svg>
+            <p class="label">Feels like</p>
+            <p class="tile__value"><span id="feels-like">12</span><small>°</small></p>
+          </div>
+          <div class="tile">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4.5 4.5 0 0 1-.4-9 6 6 0 0 1 11.5 1.5A3.8 3.8 0 0 1 17.5 18z" /></svg>
+            <p class="label">Clouds</p>
+            <p class="tile__value"><span id="clouds">75</span><small>%</small></p>
+          </div>
+        </div>
+
+        <section class="tile tile--wide sun" aria-label="Sunrise and sunset">
+          <div>
+            <p class="label">Sunrise</p>
+            <p class="tile__value" id="sunrise">07:24</p>
+          </div>
+          <div>
+            <p class="label">Sunset</p>
+            <p class="tile__value" id="sunset">17:31</p>
+          </div>
+        </section>
+
+        <p class="panel__foot label" id="updated">Updated 12:40 · Data from OpenWeatherMap</p>
+      </aside>
+
+      <!-- Main area -->
+      <main class="main">
+        <header class="topbar">
+          <div class="place">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z" /><circle cx="12" cy="10" r="2.5" /></svg>
+            <span id="city-name">Lisbon, PT</span>
+            <span class="label" id="date">Wednesday, December 16</span>
+          </div>
+
+          <div class="actions">
+            <button type="button" class="icon-btn" id="locate-btn" aria-label="Use my location" title="Use my location">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><circle cx="12" cy="12" r="8" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" /></svg>
+            </button>
+
+            <div class="units" role="group" aria-label="Temperature unit">
+              <button type="button" data-unit="C" aria-pressed="true">°C</button>
+              <button type="button" data-unit="F" aria-pressed="false">°F</button>
+            </div>
+
+            <form class="search" id="search-form" role="search" autocomplete="off">
+              <div class="search__field">
+                <label for="city-input" class="sr-only">Search city</label>
+                <input
+                  id="city-input"
+                  type="text"
+                  role="combobox"
+                  aria-expanded="false"
+                  aria-controls="suggestions"
+                  aria-autocomplete="list"
+                  placeholder="Search any city…"
+                />
+                <ul class="suggestions" id="suggestions" role="listbox" hidden></ul>
+              </div>
+              <button type="submit" class="icon-btn" aria-label="Search">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+              </button>
+            </form>
+          </div>
+        </header>
+
+        <!-- Loading and error states -->
+        <div class="loader" id="loader" role="status" hidden>
+          <div class="spinner"></div>
+          <span>Loading weather…</span>
+        </div>
+        <p class="error" id="error" role="alert" hidden></p>
+
+        <div class="content" id="content">
+          <div class="hero-row">
+            <section class="hero">
+              <div class="hero__row">
+                <p class="hero__temp" id="temp">14°</p>
+                <div class="hero__range">
+                  <span id="temp-max">H&nbsp;&nbsp;17°</span>
+                  <span id="temp-min">L&nbsp;&nbsp;10°</span>
+                </div>
+                <img class="hero__icon" id="icon" src="https://openweathermap.org/img/wn/10d@2x.png" alt="Rain" width="100" height="100" />
+              </div>
+              <h1 class="hero__desc" id="description">Light rain</h1>
+            </section>
+
+            <section class="recent" id="recent">
+              <p class="label">Recently searched</p>
+              <div class="recent__list" id="recent-list"></div>
+            </section>
+          </div>
+
+          <section class="card hourly">
+            <p class="label">Next 24 hours</p>
+            <ul class="hours" id="hourly-list"></ul>
+          </section>
+
+          <section class="card forecast">
+            <p class="label">5-day forecast · high / low</p>
+            <div class="forecast__body">
+              <ul class="days" id="forecast-list"></ul>
+              <div class="wave" aria-hidden="true">
+                <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+                  <path id="wave-path" d="" />
+                </svg>
+                <div id="wave-dots"></div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>
