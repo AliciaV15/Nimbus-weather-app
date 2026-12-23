@@ -20,27 +20,46 @@ async function request(path, params = {}) {
     res = await fetch(url);
   } catch {
     // fetch only rejects when there is no network
-    throw new WeatherError("NETWORK", "No internet connection. Check your network and try again.");
+    throw new WeatherError(
+      "NETWORK",
+      "No internet connection. Check your network and try again.",
+    );
   }
 
   if (res.status === 401) {
-    throw new WeatherError("INVALID_KEY", "Invalid or not yet activated API key.");
+    throw new WeatherError(
+      "INVALID_KEY",
+      "Invalid or not yet activated API key.",
+    );
   }
   if (res.status === 429) {
-    throw new WeatherError("RATE_LIMIT", "Too many requests. Wait a minute and try again.");
+    throw new WeatherError(
+      "RATE_LIMIT",
+      "Too many requests. Wait a minute and try again.",
+    );
   }
   if (!res.ok) {
-    throw new WeatherError("SERVER", "The weather service failed. Try again later.");
+    throw new WeatherError(
+      "SERVER",
+      "The weather service failed. Try again later.",
+    );
   }
 
   return res.json();
 }
 
 // ---------- Places ----------
-const toLocation = ({ name, state, country, lat, lon }) => ({ name, state, country, lat, lon });
+const toLocation = ({ name, state, country, lat, lon }) => ({
+  name,
+  state,
+  country,
+  lat,
+  lon,
+});
 
 // "Portland, Oregon, US"
-export const formatPlace = ({ name, state, country }) => [name, state, country].filter(Boolean).join(", ");
+export const formatPlace = ({ name, state, country }) =>
+  [name, state, country].filter(Boolean).join(", ");
 
 // Autocomplete: up to 5 different matches for what the user is typing
 export async function searchCities(query, limit = 5) {
@@ -66,7 +85,10 @@ export async function getCoordinates(city) {
 
   const results = await request("/geo/1.0/direct", { q: query, limit: 1 });
   if (results.length === 0) {
-    throw new WeatherError("NOT_FOUND", `We couldn't find "${query}". Check the spelling.`);
+    throw new WeatherError(
+      "NOT_FOUND",
+      `We couldn't find "${query}". Check the spelling.`,
+    );
   }
   return toLocation(results[0]);
 }
@@ -74,12 +96,18 @@ export async function getCoordinates(city) {
 // Coordinates -> place name (for the "use my location" button)
 export async function reverseGeocode(lat, lon) {
   const results = await request("/geo/1.0/reverse", { lat, lon, limit: 1 });
-  return results.length > 0 ? toLocation(results[0]) : { name: "My location", country: "", lat, lon };
+  return results.length > 0
+    ? toLocation(results[0])
+    : { name: "My location", country: "", lat, lon };
 }
 
 // ---------- Weather (raw metric values, the UI converts and rounds) ----------
 export async function getCurrentWeather(lat, lon) {
-  const data = await request("/data/2.5/weather", { lat, lon, units: "metric" });
+  const data = await request("/data/2.5/weather", {
+    lat,
+    lon,
+    units: "metric",
+  });
 
   return {
     temp: data.main.temp,
@@ -104,9 +132,14 @@ export async function getCurrentWeather(lat, lon) {
 
 // 3-hour blocks -> next 24 hours + 5 daily summaries
 export async function getForecast(lat, lon) {
-  const data = await request("/data/2.5/forecast", { lat, lon, units: "metric" });
+  const data = await request("/data/2.5/forecast", {
+    lat,
+    lon,
+    units: "metric",
+  });
   const offset = data.city.timezone;
-  const localDate = (dt) => new Date((dt + offset) * 1000).toISOString().slice(0, 10);
+  const localDate = (dt) =>
+    new Date((dt + offset) * 1000).toISOString().slice(0, 10);
   const localHour = (dt) => new Date((dt + offset) * 1000).getUTCHours();
 
   const hourly = data.list.slice(0, 8).map((item) => ({
@@ -114,6 +147,23 @@ export async function getForecast(lat, lon) {
     temp: item.main.temp,
     pop: item.pop ?? 0, // probability of precipitation, 0 to 1
     main: item.weather[0].main,
+    icon: item.weather[0].icon,
+  }));
+
+  // Every 3-hour block (40 in total = 5 days), used by the time-travel slider
+  const timeline = data.list.map((item) => ({
+    dt: item.dt,
+    temp: item.main.temp,
+    feelsLike: item.main.feels_like,
+    humidity: item.main.humidity,
+    pressure: item.main.pressure,
+    windMs: item.wind.speed,
+    windDeg: item.wind.deg ?? 0,
+    visibility: item.visibility ?? 10000,
+    clouds: item.clouds.all,
+    pop: item.pop ?? 0, // probability of precipitation, 0 to 1
+    main: item.weather[0].main,
+    description: item.weather[0].description,
     icon: item.weather[0].icon,
   }));
 
@@ -130,7 +180,9 @@ export async function getForecast(lat, lon) {
     .map(([date, items]) => {
       // Icon: the block closest to noon represents the day
       const noon = items.reduce((best, it) =>
-        Math.abs(localHour(it.dt) - 12) < Math.abs(localHour(best.dt) - 12) ? it : best
+        Math.abs(localHour(it.dt) - 12) < Math.abs(localHour(best.dt) - 12)
+          ? it
+          : best,
       );
 
       return {
@@ -142,7 +194,7 @@ export async function getForecast(lat, lon) {
       };
     });
 
-  return { daily, hourly };
+  return { daily, hourly, timeline };
 }
 
 // Air quality index: 1 (good) to 5 (very poor). Optional: never breaks the app
@@ -162,7 +214,14 @@ export async function getWeatherByLocation(location) {
     getForecast(location.lat, location.lon),
     getAirQuality(location.lat, location.lon),
   ]);
-  return { location, current, daily: forecast.daily, hourly: forecast.hourly, aqi };
+  return {
+    location,
+    current,
+    daily: forecast.daily,
+    hourly: forecast.hourly,
+    timeline: forecast.timeline,
+    aqi,
+  };
 }
 
 export async function getWeatherByCity(city) {

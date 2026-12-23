@@ -10,6 +10,7 @@ import {
 } from "./api.js";
 import { applyTheme } from "./theme.js";
 import * as ui from "./ui.js";
+import { getAdvice } from "./advice.js";
 
 const RECENT_KEY = "nimbus:recent";
 const UNIT_KEY = "nimbus:unit";
@@ -38,7 +39,10 @@ function loadRecent() {
 
 function saveRecent(location) {
   const label = formatPlace(location);
-  const items = [location, ...loadRecent().filter((item) => formatPlace(item) !== label)].slice(0, MAX_STORED);
+  const items = [
+    location,
+    ...loadRecent().filter((item) => formatPlace(item) !== label),
+  ].slice(0, MAX_STORED);
   localStorage.setItem(RECENT_KEY, JSON.stringify(items));
 }
 
@@ -50,7 +54,10 @@ function refreshRecent() {
     .slice(0, MAX_SHOWN);
 
   const view = () =>
-    shown.map((location) => ({ location, weather: recentWeather.get(formatPlace(location))?.weather }));
+    shown.map((location) => ({
+      location,
+      weather: recentWeather.get(formatPlace(location))?.weather,
+    }));
 
   ui.renderRecent(view(), unit, loadLocation);
 
@@ -80,12 +87,19 @@ async function run(task) {
     currentData = data;
     ui.renderWeather(data, unit);
     applyTheme(data.current);
+    ui.setupTimeline(data.timeline, data.current.timezone);
+    updateAdvice(0); // show advice for "now"
     saveRecent(data.location);
     refreshRecent();
     ui.showContent();
+    input.value = "";
   } catch (error) {
     if (requestId !== lastRequest) return;
-    ui.showError(error instanceof WeatherError ? error.message : "Something went wrong. Please try again.");
+    ui.showError(
+      error instanceof WeatherError
+        ? error.message
+        : "Something went wrong. Please try again.",
+    );
   }
 }
 
@@ -150,12 +164,14 @@ input.addEventListener("keydown", (event) => {
 input.addEventListener("blur", closeSuggestions);
 
 // mousedown (not click) so the input doesn't lose focus before we read the choice
-document.getElementById("suggestions").addEventListener("mousedown", (event) => {
-  const item = event.target.closest("li[data-index]");
-  if (!item) return;
-  event.preventDefault();
-  pick(suggestions[Number(item.dataset.index)]);
-});
+document
+  .getElementById("suggestions")
+  .addEventListener("mousedown", (event) => {
+    const item = event.target.closest("li[data-index]");
+    if (!item) return;
+    event.preventDefault();
+    pick(suggestions[Number(item.dataset.index)]);
+  });
 
 document.getElementById("search-form").addEventListener("submit", (event) => {
   event.preventDefault();
@@ -177,6 +193,7 @@ document.querySelector(".units").addEventListener("click", (event) => {
 
   if (currentData) {
     ui.renderWeather(currentData, unit);
+    showMoment(Number(slider.value)); // keep the moment the slider is on
     refreshRecent();
   }
 });
@@ -191,10 +208,55 @@ document.getElementById("locate-btn").addEventListener("click", () => {
   ui.showLoading();
   navigator.geolocation.getCurrentPosition(
     ({ coords }) =>
-      run(async () => getWeatherByLocation(await reverseGeocode(coords.latitude, coords.longitude))),
-    () => ui.showError("Couldn't get your location. Check the browser permission and try again."),
-    { timeout: 10000 }
+      run(async () =>
+        getWeatherByLocation(
+          await reverseGeocode(coords.latitude, coords.longitude),
+        ),
+      ),
+    () =>
+      ui.showError(
+        "Couldn't get your location. Check the browser permission and try again.",
+      ),
+    { timeout: 10000 },
   );
+});
+
+// ---------- Time travel ----------
+const slider = document.getElementById("timeline");
+
+function updateAdvice(index) {
+  const { current, timeline, aqi } = currentData;
+  const snap = index === 0 ? current : timeline[index - 1];
+
+  ui.renderAdvice(
+    getAdvice({
+      snap,
+      upcoming: timeline.slice(index, index + 8), // the 8 blocks (24 h) after the selected moment
+      aqi: index === 0 ? aqi : null, // air quality is only known for right now
+      timezone: current.timezone,
+      unit,
+    }),
+  );
+}
+
+// index 0 = now, 1..40 = forecast blocks
+function showMoment(index) {
+  if (!currentData) return;
+  const { current, timeline } = currentData;
+  const snap = index === 0 ? current : timeline[index - 1];
+
+  ui.renderSnapshot(snap, current.timezone, unit, index > 0);
+  ui.renderTimelineLabel(index === 0 ? null : snap, current.timezone);
+  // Forecast blocks don't carry sunrise/sunset, so we reuse today's
+  applyTheme({ ...snap, sunrise: current.sunrise, sunset: current.sunset });
+  updateAdvice(index);
+}
+
+slider.addEventListener("input", () => showMoment(Number(slider.value)));
+
+document.getElementById("timeline-reset").addEventListener("click", () => {
+  slider.value = 0;
+  showMoment(0);
 });
 
 // ---------- Init ----------

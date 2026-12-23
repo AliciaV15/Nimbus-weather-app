@@ -2,13 +2,16 @@ import { formatPlace } from "./api.js";
 
 const $ = (id) => document.getElementById(id);
 
-const iconUrl = (code, size = "") => `https://openweathermap.org/img/wn/${code}${size}.png`;
+const iconUrl = (code, size = "") =>
+  `https://openweathermap.org/img/wn/${code}${size}.png`;
 const capitalize = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
 // ---------- Unit conversion (the API always gives metric) ----------
-const temp = (celsius, unit) => Math.round(unit === "F" ? (celsius * 9) / 5 + 32 : celsius);
+const temp = (celsius, unit) =>
+  Math.round(unit === "F" ? (celsius * 9) / 5 + 32 : celsius);
 const wind = (ms, unit) => Math.round(unit === "F" ? ms * 2.23694 : ms * 3.6);
-const visibility = (meters, unit) => Number((unit === "F" ? meters * 0.000621371 : meters / 1000).toFixed(1));
+const visibility = (meters, unit) =>
+  Number((unit === "F" ? meters * 0.000621371 : meters / 1000).toFixed(1));
 
 const COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 const compass = (deg) => COMPASS[Math.round(deg / 45) % 8];
@@ -18,23 +21,42 @@ const AQI_LABELS = ["Good", "Fair", "Moderate", "Poor", "Very poor"];
 // ---------- Local time helpers ("dt" is UTC; adding the city's offset and reading it as UTC) ----------
 const local = (dt, timezone) => new Date((dt + timezone) * 1000);
 const formatTime = (dt, timezone) =>
-  local(dt, timezone).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
+  local(dt, timezone).toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "UTC",
+  });
 const formatDate = (dt, timezone) =>
-  local(dt, timezone).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
+  local(dt, timezone).toLocaleDateString("en-US", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    timeZone: "UTC",
+  });
 const weekday = (dateKey) =>
-  new Date(`${dateKey}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" });
+  new Date(`${dateKey}T12:00:00Z`).toLocaleDateString("en-US", {
+    weekday: "long",
+    timeZone: "UTC",
+  });
 
 // ---------- Screen states ----------
+// The time travel and advice cards depend on the loaded weather
+function setSideCards(visible) {
+  $("timeline-card").hidden = !visible;
+  $("advice-card").hidden = !visible;
+}
 export function showLoading() {
   $("loader").hidden = false;
   $("error").hidden = true;
   $("content").hidden = true;
+  setSideCards(false);
 }
 
 export function showContent() {
   $("loader").hidden = true;
   $("error").hidden = true;
   $("content").hidden = false;
+  setSideCards(true);
 }
 
 export function showError(message) {
@@ -51,33 +73,43 @@ export function setUnitButtons(unit) {
 }
 
 // ---------- Main rendering ----------
+// Fills the hero and the left tiles. Works for "now" and for any forecast block.
+export function renderSnapshot(snap, timezone, unit, isFuture = false) {
+  $("date").textContent = isFuture
+    ? `${formatDate(snap.dt, timezone)} · ${formatTime(snap.dt, timezone)}`
+    : formatDate(snap.dt, timezone);
+
+  $("temp").textContent = `${temp(snap.temp, unit)}°`;
+  document.querySelector(".hero__range").hidden = isFuture; // H/L only make sense for today
+
+  const icon = $("icon");
+  icon.src = iconUrl(snap.icon, "@2x");
+  icon.alt = snap.description;
+  $("description").textContent = capitalize(snap.description);
+
+  $("humidity").textContent = snap.humidity;
+  $("wind").textContent = wind(snap.windMs, unit);
+  $("wind-unit").textContent = unit === "F" ? "mph" : "km/h";
+  $("wind-dir").textContent = compass(snap.windDeg);
+  $("pressure").textContent = snap.pressure;
+  $("visibility").textContent = visibility(snap.visibility, unit);
+  $("visibility-unit").textContent = unit === "F" ? "mi" : "km";
+  $("feels-like").textContent = temp(snap.feelsLike, unit);
+  $("clouds").textContent = snap.clouds;
+}
+
 export function renderWeather({ location, current, daily, hourly, aqi }, unit) {
   const tz = current.timezone;
 
   $("city-name").textContent = formatPlace(location);
-  $("date").textContent = formatDate(current.dt, tz);
+  renderSnapshot(current, tz, unit);
 
-  $("temp").textContent = `${temp(current.temp, unit)}°`;
   $("temp-max").textContent = `H\u00A0\u00A0${temp(current.tempMax, unit)}°`;
   $("temp-min").textContent = `L\u00A0\u00A0${temp(current.tempMin, unit)}°`;
-
-  const icon = $("icon");
-  icon.src = iconUrl(current.icon, "@2x");
-  icon.alt = current.description;
-  $("description").textContent = capitalize(current.description);
-
-  $("humidity").textContent = current.humidity;
-  $("wind").textContent = wind(current.windMs, unit);
-  $("wind-unit").textContent = unit === "F" ? "mph" : "km/h";
-  $("wind-dir").textContent = compass(current.windDeg);
-  $("pressure").textContent = current.pressure;
-  $("visibility").textContent = visibility(current.visibility, unit);
-  $("visibility-unit").textContent = unit === "F" ? "mi" : "km";
-  $("feels-like").textContent = temp(current.feelsLike, unit);
-  $("clouds").textContent = current.clouds;
   $("sunrise").textContent = formatTime(current.sunrise, tz);
   $("sunset").textContent = formatTime(current.sunset, tz);
-  $("updated").textContent = `Updated ${formatTime(current.dt, tz)} · Data from OpenWeatherMap`;
+  $("updated").textContent =
+    `Updated ${formatTime(current.dt, tz)} · Data from OpenWeatherMap`;
 
   renderAirQuality(aqi);
   renderHourly(hourly, tz, unit);
@@ -100,7 +132,7 @@ function renderHourly(hours, timezone, unit) {
         <img src="${iconUrl(hour.icon)}" alt="${hour.main}" width="44" height="44" />
         <p class="hour__temp">${temp(hour.temp, unit)}°</p>
         <p class="hour__pop">${Math.round(hour.pop * 100)}%</p>
-      </li>`
+      </li>`,
     )
     .join("");
 }
@@ -114,7 +146,7 @@ function renderForecast(days, unit) {
         <img src="${iconUrl(day.icon)}" alt="${day.main}" width="50" height="50" />
         <div class="day__space"></div>
         <p class="day__temp">${temp(day.tempMax, unit)}°<small>${temp(day.tempMin, unit)}°</small></p>
-      </li>`
+      </li>`,
     )
     .join("");
 
@@ -144,7 +176,10 @@ function renderWave(days) {
 
   $("wave-path").setAttribute("d", path);
   $("wave-dots").innerHTML = points
-    .map((p, i) => `<span class="wave__dot ${i === 0 ? "wave__dot--active" : ""}" style="left:${p.x}%;top:${p.y}%"></span>`)
+    .map(
+      (p, i) =>
+        `<span class="wave__dot ${i === 0 ? "wave__dot--active" : ""}" style="left:${p.x}%;top:${p.y}%"></span>`,
+    )
     .join("");
 }
 
@@ -158,22 +193,12 @@ export function renderRecent(items, unit, onSelect) {
     button.className = "rcard";
     button.addEventListener("click", () => onSelect(location));
 
-    const top = document.createElement("div");
-    top.className = "rcard__top";
-
-    const tempEl = document.createElement("span");
-    tempEl.className = "rcard__temp";
-    tempEl.textContent = weather ? `${temp(weather.temp, unit)}°` : "–";
-    top.append(tempEl);
-
-    if (weather) {
-      const img = document.createElement("img");
-      img.src = iconUrl(weather.icon);
-      img.alt = "";
-      img.width = 40;
-      img.height = 40;
-      top.append(img);
-    }
+    const img = document.createElement("img");
+    img.alt = "";
+    img.width = 36;
+    img.height = 36;
+    if (weather) img.src = iconUrl(weather.icon);
+    img.style.visibility = weather ? "visible" : "hidden"; // keeps the space while loading
 
     const city = document.createElement("span");
     city.className = "rcard__city";
@@ -183,7 +208,15 @@ export function renderRecent(items, unit, onSelect) {
     desc.className = "label";
     desc.textContent = weather ? capitalize(weather.description) : "Loading…";
 
-    button.append(top, city, desc);
+    const info = document.createElement("span");
+    info.className = "rcard__info";
+    info.append(city, desc);
+
+    const tempEl = document.createElement("span");
+    tempEl.className = "rcard__temp";
+    tempEl.textContent = weather ? `${temp(weather.temp, unit)}°` : "–";
+
+    button.append(img, info, tempEl);
     return button;
   });
 
@@ -195,7 +228,12 @@ export function renderSuggestions(items) {
   const list = $("suggestions");
   list.replaceChildren(
     ...(items.length === 0
-      ? [Object.assign(document.createElement("li"), { className: "suggestions__empty", textContent: "No cities found" })]
+      ? [
+          Object.assign(document.createElement("li"), {
+            className: "suggestions__empty",
+            textContent: "No cities found",
+          }),
+        ]
       : items.map((location, index) => {
           const li = document.createElement("li");
           li.id = `suggestion-${index}`;
@@ -203,7 +241,7 @@ export function renderSuggestions(items) {
           li.dataset.index = index;
           li.textContent = formatPlace(location);
           return li;
-        }))
+        })),
   );
   list.hidden = false;
   $("city-input").setAttribute("aria-expanded", "true");
@@ -211,9 +249,11 @@ export function renderSuggestions(items) {
 
 export function setActiveSuggestion(index) {
   const input = $("city-input");
-  document.querySelectorAll("#suggestions li[role='option']").forEach((li, i) => {
-    li.setAttribute("aria-selected", String(i === index));
-  });
+  document
+    .querySelectorAll("#suggestions li[role='option']")
+    .forEach((li, i) => {
+      li.setAttribute("aria-selected", String(i === index));
+    });
   if (index >= 0) {
     input.setAttribute("aria-activedescendant", `suggestion-${index}`);
     $(`suggestion-${index}`)?.scrollIntoView({ block: "nearest" });
@@ -226,4 +266,66 @@ export function hideSuggestions() {
   $("suggestions").hidden = true;
   $("city-input").setAttribute("aria-expanded", "false");
   $("city-input").removeAttribute("aria-activedescendant");
+}
+
+// ---------- Time travel slider ----------
+const dayKey = (dt, timezone) => local(dt, timezone).toISOString().slice(0, 10);
+const shortWeekday = (key) =>
+  new Date(`${key}T12:00:00Z`).toLocaleDateString("en-US", {
+    weekday: "short",
+    timeZone: "UTC",
+  });
+
+// Position 0 = now, positions 1..40 = the forecast blocks
+export function setupTimeline(timeline, timezone) {
+  const slider = $("timeline");
+  slider.max = timeline.length;
+  slider.value = 0;
+
+  // A label under the slider where each new day starts
+  let previous = dayKey(timeline[0].dt, timezone);
+  const ticks = [];
+  timeline.forEach((block, i) => {
+    const key = dayKey(block.dt, timezone);
+    if (key === previous) return;
+    previous = key;
+    const fraction = (i + 1) / timeline.length;
+    // 13px = half of the thumb width, so labels line up with the thumb
+    ticks.push(
+      `<span style="left: calc(13px + (100% - 26px) * ${fraction})">${shortWeekday(key)}</span>`,
+    );
+  });
+  $("timeline-ticks").innerHTML = ticks.join("");
+
+  renderTimelineLabel(null, timezone);
+}
+
+// block = null means "now"
+export function renderTimelineLabel(block, timezone) {
+  const text = block
+    ? `${local(block.dt, timezone).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" })}, ${formatTime(block.dt, timezone)}`
+    : "Now";
+
+  $("timeline-when").textContent = text;
+  $("timeline").setAttribute("aria-valuetext", text);
+  $("timeline-reset").hidden = block === null;
+}
+
+// ---------- Daily advice ----------
+export function renderAdvice(tips) {
+  const items = tips.map(({ icon, text }) => {
+    const li = document.createElement("li");
+
+    const iconEl = document.createElement("span");
+    iconEl.className = "advice__icon";
+    iconEl.setAttribute("aria-hidden", "true");
+    iconEl.textContent = icon;
+
+    const textEl = document.createElement("span");
+    textEl.textContent = text;
+
+    li.append(iconEl, textEl);
+    return li;
+  });
+  $("advice-list").replaceChildren(...items);
 }

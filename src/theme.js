@@ -26,10 +26,14 @@ function pickKind(main) {
   return "clouds";
 }
 
-// Within 45 minutes of sunrise or sunset
+// Within 45 minutes of sunrise or sunset (compares time of day, so it also works for future days)
 function isGoldenHour({ dt, sunrise, sunset }) {
   const margin = 45 * 60;
-  return Math.abs(dt - sunrise) < margin || Math.abs(dt - sunset) < margin;
+  const gap = (a, b) => {
+    const diff = Math.abs(a - b) % 86400;
+    return Math.min(diff, 86400 - diff);
+  };
+  return gap(dt, sunrise) < margin || gap(dt, sunset) < margin;
 }
 
 function pickPalette(kind, isNight, current) {

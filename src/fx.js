@@ -18,7 +18,14 @@ let running = false;
 
 const rand = (min, max) => min + Math.random() * (max - min);
 const CLOUD_COUNT = { clear: 3, clouds: 8, rain: 7, storm: 7, snow: 5, fog: 6 };
-const CLOUD_ALPHA = { clear: 0.1, clouds: 0.2, rain: 0.14, storm: 0.2, snow: 0.14, fog: 0.16 };
+const CLOUD_ALPHA = {
+  clear: 0.1,
+  clouds: 0.2,
+  rain: 0.14,
+  storm: 0.2,
+  snow: 0.14,
+  fog: 0.16,
+};
 
 function cloudColor() {
   if (kind === "storm") return "120,95,165";
@@ -35,21 +42,37 @@ function build() {
   if (kind === "rain" || kind === "storm") {
     const count = Math.round((w * h) / (kind === "storm" ? 5500 : 9000));
     for (let i = 0; i < count; i++) {
-      drops.push({ x: rand(0, w + 120), y: rand(0, h), len: rand(10, 24), speed: rand(14, 24) });
+      drops.push({
+        x: rand(0, w + 120),
+        y: rand(0, h),
+        len: rand(10, 24),
+        speed: rand(14, 24),
+      });
     }
   }
 
   if (kind === "snow") {
     const count = Math.round((w * h) / 11000);
     for (let i = 0; i < count; i++) {
-      flakes.push({ x: rand(0, w), y: rand(0, h), r: rand(1, 3.2), speed: rand(0.5, 1.5), phase: rand(0, 6.28) });
+      flakes.push({
+        x: rand(0, w),
+        y: rand(0, h),
+        r: rand(1, 3.2),
+        speed: rand(0.5, 1.5),
+        phase: rand(0, 6.28),
+      });
     }
   }
 
   if (kind === "clear" && night) {
     const count = Math.round((w * h) / 6000);
     for (let i = 0; i < count; i++) {
-      stars.push({ x: rand(0, w), y: rand(0, h * 0.8), r: rand(0.4, 1.4), phase: rand(0, 6.28) });
+      stars.push({
+        x: rand(0, w),
+        y: rand(0, h * 0.8),
+        r: rand(0.4, 1.4),
+        phase: rand(0, 6.28),
+      });
     }
   }
 
@@ -90,7 +113,11 @@ function drawSunOrMoon() {
     ctx.arc(x, y, 34, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = "rgba(180,190,215,0.5)";
-    for (const [dx, dy, r] of [[-10, -6, 7], [9, 8, 5], [4, -14, 3.5]]) {
+    for (const [dx, dy, r] of [
+      [-10, -6, 7],
+      [9, 8, 5],
+      [4, -14, 3.5],
+    ]) {
       ctx.beginPath();
       ctx.arc(x + dx, y + dy, r, 0, Math.PI * 2);
       ctx.fill();
@@ -108,13 +135,19 @@ function drawSunOrMoon() {
 function drawClouds() {
   const color = cloudColor();
   const alpha = CLOUD_ALPHA[kind] * (night ? 0.55 : 1);
-  const puffs = [[-0.9, 0.15, 0.7], [-0.3, -0.2, 0.95], [0.4, -0.05, 0.85], [1, 0.2, 0.6]];
+  const puffs = [
+    [-0.9, 0.15, 0.7],
+    [-0.3, -0.2, 0.95],
+    [0.4, -0.05, 0.85],
+    [1, 0.2, 0.6],
+  ];
 
   for (const c of clouds) {
     ctx.save();
     ctx.translate(c.x, c.y);
     if (kind === "fog") ctx.scale(3, 0.55);
-    for (const [dx, dy, s] of puffs) puff(dx * c.r, dy * c.r, c.r * s, color, alpha);
+    for (const [dx, dy, s] of puffs)
+      puff(dx * c.r, dy * c.r, c.r * s, color, alpha);
     ctx.restore();
 
     c.x += c.speed;
@@ -206,6 +239,7 @@ function resize() {
 }
 
 export function setFx(newKind, isNight) {
+  if (running && newKind === kind && isNight === night) return; // nothing changed
   kind = newKind;
   night = isNight;
   build();
