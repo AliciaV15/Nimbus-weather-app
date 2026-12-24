@@ -1,17 +1,10 @@
+# Nimbus App 
 
+Real-time weather and climate telemetry for any city in the world, with animated skies that follow the forecast.
 
-<p align="center">
-  Real-time weather and climate telemetry for any city in the world, with animated skies that follow the forecast.
-</p>
+**Live demo:** [(https://nimbus-weather-app-rho.vercel.app/)]
 
-<p align="center">
-  <a href="https://YOUR-APP.vercel.app"><strong>Live demo</strong></a>
-</p>
-
-<p align="center">
-  <img src="docs/screenshot.png" alt="Nimbus dashboard showing current weather, next 24 hours and 5-day forecast" width="900" />
-</p>
-
+![Nimbus screenshot](docs/screenshot.png)
 ## Features
 
 - **City search with suggestions**: type two letters and get matching cities (keyboard and screen-reader friendly).
@@ -40,7 +33,7 @@
 You need [Node.js](https://nodejs.org) 18 or newer and a free [OpenWeatherMap API key](https://openweathermap.org/api) (it can take a couple of hours to activate).
 
 ```bash
-git clone https://github.com/AliciaV15/nimbus.git
+git clone https://github.com/AliciaV15/Nimbus-weather-app.git
 cd nimbus
 npm install
 ```
